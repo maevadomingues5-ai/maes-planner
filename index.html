@@ -1,97 +1,292 @@
- <!DOCTYPE html>
+
+<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f9eeeb">
 <title>Mae's Planner</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-body {
-  background: #f9f0ed;
-  font-family: Arial, sans-serif;
-  color: #654b45;
-  padding: 24px;
-}
-main {
-  max-width: 400px;
-  margin: 60px auto;
-  background: white;
-  padding: 25px;
-  border-radius: 24px;
-  box-shadow: 0 8px 30px #0000000a;
-}
-h1, p { text-align: center; }
-input, button {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 15px;
-  margin: 8px 0;
-  border-radius: 12px;
-  font-size: 16px;
-  border: 1px solid #e6d5cf;
-}
-button {
-  background: #b98585;
-  color: white;
-  cursor: pointer;
-}
+*{box-sizing:border-box}
+body{margin:0;background:#f9eeeb;color:#654b45;font-family:Arial,sans-serif}
+main{max-width:650px;margin:auto;padding:20px 16px 110px}
+h1,h2{font-family:Georgia,serif;font-weight:normal}
+h1{font-size:32px;margin-bottom:8px}
+small{color:#947c74}
+.card{background:#fff;border-radius:22px;padding:20px;margin:15px 0;box-shadow:0 4px 20px #654b4509}
+input,select,textarea{width:100%;padding:13px;border:1px solid #e8d7d0;border-radius:12px;background:#fffcfa;color:#654b45;font-size:16px;margin:6px 0}
+button{border:0;border-radius:12px;background:#c58e91;color:white;padding:13px;font-size:14px;cursor:pointer}
+.full{width:100%;margin-top:8px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;padding:12px 4px calc(12px + env(safe-area-inset-bottom));display:flex;justify-content:space-around;box-shadow:0 -4px 20px #654b4510}
+nav button{background:transparent;color:#654b45;font-size:11px;padding:7px}
+nav span{display:block;font-size:23px;margin-bottom:5px}
+.entry{padding:13px 0;border-bottom:1px solid #f0e5df;display:flex;gap:10px;align-items:center}
+.entry div{flex:1;overflow-wrap:anywhere}
+.entry button{padding:7px;background:#f4e3df;color:#654b45}
+.done{text-decoration:line-through;opacity:.5}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.day{padding:10px 0;border-radius:9px;background:#faf3ef;color:#654b45}
+.marked{background:#e8bfc2}
+.month{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}
+.total{font-size:30px;font-family:Georgia}
+.hidden{display:none!important}
+#status{font-size:12px;margin:10px 0}
 </style>
 </head>
 <body>
 <main>
 <h1>Mae's Planner 🌸</h1>
-<p>Mon espace personnel</p>
-<form id="login">
+<small>Mon petit espace personnel</small>
+
+<section id="login" class="card">
+<h2>Bienvenue ♡</h2>
+<form id="loginForm">
 <input id="email" type="email" placeholder="Adresse e-mail" required>
 <input id="password" type="password" placeholder="Mot de passe" required>
-<button>Se connecter</button>
+<button class="full">Se connecter</button>
 </form>
-<p id="message" role="status"></p>
-<button id="logout" hidden>Se déconnecter</button>
+<p id="loginError"></p>
+</section>
+
+<section id="app" class="hidden">
+<p id="status"></p>
+<div id="content"></div>
+<button id="logout" class="full">Se déconnecter</button>
+</section>
 </main>
-<script type="module">
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-const db = createClient(
-  'https://ghnxuyqdkctlewkwcavo.supabase.co',
-  'sb_publishable_INXF5XlS4AMwnjkVza5ZyA_flSLh_rr',
-  {auth: {persistSession: false}}
+<nav id="nav" class="hidden">
+<button data-page="home"><span>🏠</span>Accueil</button>
+<button data-page="organisation"><span>📅</span>Organisation</button>
+<button data-page="family"><span>🎀</span>Enfant</button>
+<button data-page="budget"><span>💰</span>Budget</button>
+<button data-page="lists"><span>🛍️</span>Listes</button>
+</nav>
+
+<script>
+const db=supabase.createClient(
+'https://ghnxuyqdkctlewkwcavo.supabase.co',
+'sb_publishable_INXF5XlS4AMwnjkVza5ZyA_flSLh_rr'
 );
-
-const login = document.getElementById('login');
-const message = document.getElementById('message');
-const logout = document.getElementById('logout');
-
-login.onsubmit = async (e) => {
-  e.preventDefault();
-  message.textContent = 'Connexion en cours...';
-  try {
-    const {data, error} = await db.auth.signInWithPassword({
-      email: document.getElementById('email').value,
-      password: document.getElementById('password').value
-    });
-    if (error || !data.session) {
-      message.textContent = 'Connexion impossible. Vérifie tes identifiants.';
-      return;
-    }
-    login.reset();
-    login.hidden = true;
-    logout.hidden = false;
-    message.textContent = 'Connexion réussie ! Bienvenue dans ton espace.';
-  } catch {
-    message.textContent = 'Erreur de connexion.';
-  }
+const $=id=>document.getElementById(id);
+let user=null, data={}, page='home', month=new Date(), selected=today(), saving=false, ready=false;
+const keys=['tasks','events','custody','budget','lists'];
+function today(){
+const d=new Date();
+return dateKey(d.getFullYear(),d.getMonth(),d.getDate());
+}
+function dateKey(y,m,d){
+return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+function esc(s){
+return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function money(n){
+return Number(n).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+}
+function status(s){$('status').textContent=s;}
+function normalize(d){
+for(const k of keys)if(!Array.isArray(d[k]))d[k]=[];
+return d;
+}
+$('loginForm').onsubmit=async e=>{
+e.preventDefault();
+$('loginError').textContent='Connexion...';
+const {data:result,error}=await db.auth.signInWithPassword({
+email:$('email').value,password:$('password').value
+});
+if(error){$('loginError').textContent=error.message;return;}
+$('password').value='';
+await openApp(result.session);
 };
-
-logout.onclick = async () => {
-  const {error} = await db.auth.signOut();
-  if (error) {
-    message.textContent = 'Déconnexion impossible. Ferme cette page.';
-    return;
-  }
-  login.hidden = false;
-  logout.hidden = true;
-  message.textContent = 'Tu es déconnectée.';
+async function openApp(session){
+if(!session)return;
+user=session.user;
+ready=false;
+$('login').classList.add('hidden');
+$('app').classList.remove('hidden');
+status('Chargement...');
+const {data:row,error}=await db.from('planner_data')
+.select('data').eq('user_id',user.id).maybeSingle();
+if(error){
+status('Erreur de chargement : '+error.message);
+$('content').textContent='Reconnecte-toi avant de modifier tes données.';
+return;
+}
+data=normalize(row?.data||{});
+ready=true;
+$('nav').classList.remove('hidden');
+status('☁️ Espace connecté');
+render();
+}
+async function save(){
+if(!ready||saving)return false;
+saving=true;
+status('Sauvegarde en cours...');
+const {error}=await db.from('planner_data').upsert({
+user_id:user.id,data,updated_at:new Date().toISOString()
+},{onConflict:'user_id'});
+saving=false;
+status(error?'⚠️ Non enregistré : '+error.message:'✓ Données enregistrées');
+return !error;
+}
+async function change(fn){
+if(saving||!ready)return;
+const previous=JSON.stringify(data);
+fn();
+if(!await save())data=JSON.parse(previous);
+render();
+}
+$('logout').onclick=async()=>{
+if(saving)return;
+const {error}=await db.auth.signOut();
+if(error){status(error.message);return;}
+location.reload();
 };
+document.querySelectorAll('nav button').forEach(b=>{
+b.onclick=()=>{page=b.dataset.page;render();};
+});
+function calendar(){
+let y=month.getFullYear(),m=month.getMonth();
+let first=(new Date(y,m,1).getDay()+6)%7;
+let days=new Date(y,m+1,0).getDate();
+let html=`<div class="card"><div class="month">
+<button data-action="prev">‹</button>
+<b>${month.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</b>
+<button data-action="next">›</button></div><div class="calendar">`;
+for(const d of ['L','M','M','J','V','S','D'])html+=`<small>${d}</small>`;
+for(let i=0;i<first;i++)html+='<span></span>';
+for(let d=1;d<=days;d++){
+let date=dateKey(y,m,d);
+let marked=[...data.events,...data.custody].some(x=>x.date===date);
+html+=`<button class="day ${marked||date===selected?'marked':''}" data-date="${date}">${d}</button>`;
+}
+return html+'</div><p>Jour sélectionné : '+esc(selected)+'</p></div>';
+}
+function entries(key,filter){
+let items=data[key].map((x,i)=>({x,i})).filter(a=>!filter||filter(a.x));
+return items.length?items.map(({x,i})=>`
+<div class="entry">
+${['tasks','lists'].includes(key)?`<button data-toggle="${key}:${i}">${x.done?'✓':'○'}</button>`:''}
+<div class="${x.done?'done':''}"><b>${esc(x.title)}</b>
+<br><small>${esc(x.date||'')} ${esc(x.type||'')} ${x.amount!==undefined?money(x.amount):''}</small>
+${x.note?'<p>'+esc(x.note)+'</p>':''}</div>
+<button data-delete="${key}:${i}">✕</button>
+</div>`).join(''):'<small>Rien pour le moment ♡</small>';
+}
+function form(key,fields,label){
+return `<form data-form="${key}">${fields}<button class="full">${label}</button></form>`;
+}
+function titleInput(placeholder){
+return `<input name="title" placeholder="${placeholder}" required>`;
+}
+function dateInput(){
+return `<input name="date" type="date" value="${selected}" required>`;
+}
+function render(){
+if(!ready)return;
+let html='';
+if(page==='home'){
+html=`<h2>Ma journée ♡</h2>
+<p>${new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</p>
+<div class="card"><h2>Mes rendez-vous</h2>${entries('events',x=>x.date===today())}</div>
+<div class="card"><h2>Mes tâches</h2>${entries('tasks',x=>!x.done)}</div>
+<div class="card"><h2>Planning familial</h2>${entries('custody',x=>x.date===today())}</div>`;
+}
+if(page==='organisation'){
+html='<h2>Mon organisation</h2>'+calendar()+
+`<div class="card"><h2>Rendez-vous</h2>
+${form('events',titleInput('Nom du rendez-vous')+dateInput()+'<input name="note" placeholder="Heure, lieu, détails">','Ajouter')}
+${entries('events')}</div>
+<div class="card"><h2>To-do list</h2>
+${form('tasks',titleInput('Nouvelle tâche'),'Ajouter')}
+${entries('tasks')}</div>`;
+}
+if(page==='family'){
+html='<h2>Planning familial 🎀</h2>'+calendar()+
+`<div class="card"><h2>Suivi des gardes</h2>
+${form('custody',titleInput('Période ou événement')+dateInput()+
+'<select name="type"><option>Prévu</option><option>Effectué</option><option>Non effectué</option><option>Partiellement effectué</option><option>Annulation annoncée</option></select><textarea name="note" placeholder="Horaires et observations"></textarea>','Enregistrer')}
+${entries('custody')}</div>`;
+}
+if(page==='budget'){
+let income=data.budget.filter(x=>x.type==='Revenu').reduce((s,x)=>s+Number(x.amount),0);
+let expenses=data.budget.filter(x=>x.type==='Dépense').reduce((s,x)=>s+Number(x.amount),0);
+html=`<h2>Mon budget</h2>
+<div class="card"><small>Solde des opérations enregistrées</small>
+<p class="total">${money(income-expenses)}</p>
+<p>Revenus : ${money(income)}</p>
+<p>Dépenses : ${money(expenses)}</p></div>
+<div class="card"><h2>Nouvelle opération</h2>
+${form('budget',titleInput('Libellé')+dateInput()+
+'<select name="type"><option>Dépense</option><option>Revenu</option></select><input name="amount" type="number" min="0.01" step="0.01" placeholder="Montant en euros" required>','Ajouter')}
+${entries('budget')}</div>`;
+}
+if(page==='lists'){
+html=`<h2>Mes listes 🛍️</h2>
+<div class="card">${form('lists',titleInput('Article ou idée')+
+'<select name="type"><option>Courses</option><option>Shopping</option><option>À faire</option><option>Autre</option></select>','Ajouter')}</div>`;
+for(const type of ['Courses','Shopping','À faire','Autre'])
+html+=`<div class="card"><h2>${type}</h2>${entries('lists',x=>x.type===type)}</div>`;
+}
+if(page==='home'){
+html+=`<div class="card"><h2>Mes données</h2>
+<button class="full" data-action="export">Exporter une sauvegarde</button>
+<p><small>Importer un fichier privé de données :</small></p>
+<input id="importFile" type="file" accept=".json,application/json">
+</div>`;
+}
+$('content').innerHTML=html;
+}
+$('content').addEventListener('submit',async e=>{
+e.preventDefault();
+const key=e.target.dataset.form;
+if(!keys.includes(key))return;
+const item=Object.fromEntries(new FormData(e.target));
+await change(()=>data[key].push(item));
+});
+$('content').addEventListener('click',async e=>{
+const b=e.target.closest('button');
+if(!b)return;
+if(b.dataset.date){selected=b.dataset.date;render();}
+if(b.dataset.action==='prev'||b.dataset.action==='next'){
+month=new Date(month.getFullYear(),month.getMonth()+(b.dataset.action==='prev'?-1:1),1);render();
+}
+if(b.dataset.delete){
+const [key,i]=b.dataset.delete.split(':');
+if(confirm('Supprimer cet élément ?'))await change(()=>data[key].splice(Number(i),1));
+}
+if(b.dataset.toggle){
+const [key,i]=b.dataset.toggle.split(':');
+await change(()=>data[key][i].done=!data[key][i].done);
+}
+if(b.dataset.action==='export'){
+const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+const a=document.createElement('a');
+a.href=url;a.download='maes-planner-prive.json';a.click();
+setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+});
+$('content').addEventListener('change',async e=>{
+if(e.target.id!=='importFile'||!e.target.files[0])return;
+try{
+const imported=JSON.parse(await e.target.files[0].text());
+if(!imported||typeof imported!=='object'||Array.isArray(imported))throw Error();
+for(const k of keys){
+if(imported[k]!==undefined&&(!Array.isArray(imported[k])||imported[k].some(x=>!x||typeof x.title!=='string')))throw Error();
+}
+if(confirm('Ajouter les éléments de ce fichier à tes données ?')){
+await change(()=>{
+for(const k of keys)data[k].push(...(imported[k]||[]));
+});
+}
+}catch{alert('Fichier invalide.');}
+});
+db.auth.getSession().then(({data:r})=>{
+if(r.session)openApp(r.session);
+});
 </script>
 </body>
 </html>
