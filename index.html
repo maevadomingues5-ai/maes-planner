@@ -1,0 +1,97 @@
+ <!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mae's Planner</title>
+<style>
+body {
+  background: #f9f0ed;
+  font-family: Arial, sans-serif;
+  color: #654b45;
+  padding: 24px;
+}
+main {
+  max-width: 400px;
+  margin: 60px auto;
+  background: white;
+  padding: 25px;
+  border-radius: 24px;
+  box-shadow: 0 8px 30px #0000000a;
+}
+h1, p { text-align: center; }
+input, button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 15px;
+  margin: 8px 0;
+  border-radius: 12px;
+  font-size: 16px;
+  border: 1px solid #e6d5cf;
+}
+button {
+  background: #b98585;
+  color: white;
+  cursor: pointer;
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Mae's Planner 🌸</h1>
+<p>Mon espace personnel</p>
+<form id="login">
+<input id="email" type="email" placeholder="Adresse e-mail" required>
+<input id="password" type="password" placeholder="Mot de passe" required>
+<button>Se connecter</button>
+</form>
+<p id="message" role="status"></p>
+<button id="logout" hidden>Se déconnecter</button>
+</main>
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const db = createClient(
+  'https://ghnxuyqdkctlewkwcavo.supabase.co',
+  'sb_publishable_INXF5XlS4AMwnjkVza5ZyA_flSLh_rr',
+  {auth: {persistSession: false}}
+);
+
+const login = document.getElementById('login');
+const message = document.getElementById('message');
+const logout = document.getElementById('logout');
+
+login.onsubmit = async (e) => {
+  e.preventDefault();
+  message.textContent = 'Connexion en cours...';
+  try {
+    const {data, error} = await db.auth.signInWithPassword({
+      email: document.getElementById('email').value,
+      password: document.getElementById('password').value
+    });
+    if (error || !data.session) {
+      message.textContent = 'Connexion impossible. Vérifie tes identifiants.';
+      return;
+    }
+    login.reset();
+    login.hidden = true;
+    logout.hidden = false;
+    message.textContent = 'Connexion réussie ! Bienvenue dans ton espace.';
+  } catch {
+    message.textContent = 'Erreur de connexion.';
+  }
+};
+
+logout.onclick = async () => {
+  const {error} = await db.auth.signOut();
+  if (error) {
+    message.textContent = 'Déconnexion impossible. Ferme cette page.';
+    return;
+  }
+  login.hidden = false;
+  logout.hidden = true;
+  message.textContent = 'Tu es déconnectée.';
+};
+</script>
+</body>
+</html>
