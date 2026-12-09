@@ -288,5 +288,217 @@ db.auth.getSession().then(({data:r})=>{
 if(r.session)openApp(r.session);
 });
 </script>
+  
+<script>
+const oldCalendar = calendar;
+const oldRender = render;
+
+const colors = {
+  maman: '#f8dce5',
+  prevu: '#d9c5ef',
+  effectue: '#cce4d0',
+  absent: '#efb2b2',
+  partiel: '#f7d8ae'
+};
+
+function isoWeek(date) {
+  const d = new Date(Date.UTC(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate()
+  ));
+  d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));
+  const start = new Date(Date.UTC(d.getUTCFullYear(),0,1));
+  return Math.ceil(((d-start)/86400000+1)/7);
+}
+
+function rules() {
+  return data.guardRules || {};
+}
+
+function planned(date) {
+  const r = rules();
+  if (!r.enabled) return false;
+  const key = dateKey(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate()
+  );
+  if (key < r.start) return false;
+
+  const holiday = (r.holidays||[]).find(
+    h => key >= h.start && key <= h.end
+  );
+  if (holiday) return holiday.owner === 'father';
+
+  const week = isoWeek(date);
+  const day = date.getDay();
+
+  return (
+    week%2 === Number(r.weekendParity) &&
+    [5,6,0].includes(day)
+  ) || (
+    week%2 === Number(r.midweekParity) &&
+    [2,3].includes(day)
+  );
+}
+
+calendar = function() {
+  if (page !== 'family') return oldCalendar();
+
+  const y = month.getFullYear();
+  const m = month.getMonth();
+  const first = (new Date(y,m,1).getDay()+6)%7;
+  const days = new Date(y,m+1,0).getDate();
+
+  let html = `<div class="card">
+  <div class="month">
+  <button data-action="prev">‹</button>
+  <b>${month.toLocaleDateString('fr-FR',{
+    month:'long',year:'numeric'
+  })}</b>
+  <button data-action="next">›</button>
+  </div><div class="calendar">`;
+
+  for(const d of ['L','M','M','J','V','S','D'])
+    html += `<small>${d}</small>`;
+
+  for(let i=0;i<first;i++) html += '<span></span>';
+
+  for(let d=1;d<=days;d++) {
+    const key = dateKey(y,m,d);
+    let color = rules().enabled ?
+      (planned(new Date(y,m,d)) ?
+      colors.prevu : colors.maman) : '#faf3ef';
+
+    const records = data.custody.filter(x=>x.date===key);
+    const record = records[records.length-1];
+
+    if(record) {
+      if(record.type==='Effectué') color=colors.effectue;
+      if(record.type==='Non effectué') color=colors.absent;
+      if(record.type==='Partiellement effectué') color=colors.partiel;
+      if(record.type==='Annulation annoncée') color=colors.absent;
+    }
+
+    html += `<button class="day"
+      style="background:${color};
+      ${selected===key?'outline:2px solid #654b45':''}"
+      data-date="${key}">${d}</button>`;
+  }
+
+  return html + `</div>
+  <p>🩷 Maman · 💜 Papa prévu</p>
+  <p>💚 Effectué · ❤️ Non effectué</p>
+  <p>🧡 Partiellement effectué</p>
+  <p>Date : ${esc(selected)}</p>
+  <small>Les couleurs représentent les jours concernés,
+  pas des journées complètes.</small>
+  </div>`;
+};
+
+render = function() {
+  oldRender();
+  if(page !== 'family' || !ready) return;
+
+  const r = rules();
+
+  $('content').insertAdjacentHTML('beforeend',`
+  <div class="card">
+  <h2>Planning automatique</h2>
+  <form id="guardSettings">
+  <label>Date de début</label>
+  <input type="date" name="start"
+  value="${esc(r.start||'')}" required>
+
+  <label>Week-ends du vendredi au dimanche</label>
+  <select name="weekendParity">
+  <option value="1" ${r.weekendParity==='1'?'selected':''}>
+  Semaines impaires</option>
+  <option value="0" ${r.weekendParity==='0'?'selected':''}>
+  Semaines paires</option>
+  </select>
+
+  <label>Du mardi au mercredi</label>
+  <select name="midweekParity">
+  <option value="0" ${r.midweekParity==='0'?'selected':''}>
+  Semaines paires</option>
+  <option value="1" ${r.midweekParity==='1'?'selected':''}>
+  Semaines impaires</option>
+  </select>
+
+  <button class="full">Activer le planning automatique</button>
+  </form>
+  </div>
+
+  <div class="card">
+  <h2>Vacances scolaires</h2>
+  <small>Les périodes enregistrées remplacent
+  le planning habituel.</small>
+  <form id="holidaySettings">
+  <label>Début</label>
+  <input type="date" name="start" required>
+  <label>Fin</label>
+  <input type="date" name="end" required>
+  <select name="owner">
+  <option value="father">Papa</option>
+  <option value="mother">Maman</option>
+  </select>
+  <button class="full">Ajouter la période</button>
+  </form>
+  ${(r.holidays||[]).map((h,i)=>`
+  <div class="entry">
+  <div>${esc(h.start)} au ${esc(h.end)}
+  <br>${h.owner==='father'?'Papa':'Maman'}</div>
+  <button data-remove-holiday="${i}">✕</button>
+  </div>`).join('')}
+  </div>`);
+
+  $('guardSettings').onsubmit=async e=>{
+    e.preventDefault();
+    const values=Object.fromEntries(new FormData(e.target));
+    await change(()=>{
+      data.guardRules={
+        ...rules(),...values,enabled:true
+      };
+    });
+  };
+
+  $('holidaySettings').onsubmit=async e=>{
+    e.preventDefault();
+    const h=Object.fromEntries(new FormData(e.target));
+    if(!rules().enabled){
+      alert('Active le planning automatique avant.');
+      return;
+    }
+    if(h.end<h.start){
+      alert('Vérifie les dates.');
+      return;
+    }
+    if((rules().holidays||[]).some(
+      x=>h.start<=x.end && h.end>=x.start
+    )){
+      alert('Une période existe déjà sur ces dates.');
+      return;
+    }
+    await change(()=>{
+      if(!data.guardRules.holidays)
+        data.guardRules.holidays=[];
+      data.guardRules.holidays.push(h);
+    });
+  };
+
+  document.querySelectorAll('[data-remove-holiday]')
+  .forEach(b=>b.onclick=async()=>{
+    if(confirm('Supprimer cette période ?'))
+      await change(()=>data.guardRules.holidays.splice(
+        Number(b.dataset.removeHoliday),1
+      ));
+  });
+};
+
+if(ready) render();
+</script>
+
 </body>
 </html>
